@@ -472,7 +472,7 @@ input[type=range]{min-height:32px;}
     <div class="hdr-head-block">
       <div class="hdr-title-meta" role="group" aria-label="제목·버전·로컬 계산 안내">
         <span class="hdr-logo">🏦 은퇴 현금흐름 시뮬레이터</span>
-        <span id="hdr-publish" class="hdr-ver">Ver. 2026.11.16 21:08</span>
+        <span id="hdr-publish" class="hdr-ver">Ver. 2026.11.29 20:24</span>
         <span class="hdr-note-green">· 모든 계산은 사용자의 브라우저(Local)에서 처리하고 결과만 보여주는 방식이라 보안상 안전합니다.</span>
       </div>
       <div class="hdr-sub" role="group" aria-label="기능·연락처·시뮬 안내">
@@ -526,7 +526,7 @@ input[type=range]{min-height:32px;}
           <input type="range" class="basic-range" id="retireAge" min="45" max="75" value="65" oninput="onRetireAge()">
         </div>
         <div class="basic-life-np-grid">
-          <div class="frow"><label class="fl">기대 수명</label><input class="fi mono" id="lifeExp" type="number" value="90"></div>
+          <div class="frow"><label class="fl">기대 수명</label><input class="fi mono" id="lifeExp" type="number" value="90" oninput="renderNP()"></div>
           <div class="basic-np-block">
             <label class="fl" for="npAge">국민연금 수령 나이 <span id="npAge-val" class="retire-age-summary">65세</span></label>
             <input type="range" class="basic-range" id="npAge" min="55" max="70" value="65" oninput="renderNP();updateRetireOtherHealthHint();">
@@ -604,7 +604,7 @@ input[type=range]{min-height:32px;}
         </div>
         <div id="np-age-rule-hint" class="al al-i" style="font-size:11px;margin-top:7px;padding:7px 10px;"></div>
         <div class="np-quick" id="np-quick"></div>
-        <div id="np-best-pick" class="al al-s" style="font-size:11px;margin-top:7px;padding:7px 10px;"></div>
+        <div id="np-best-pick" class="al al-s" style="font-size:13px;line-height:1.6;margin-top:7px;padding:9px 12px;"></div>
         <div class="np-note">
           📎 위 카드의 <b>은퇴 후 기타 월소득</b> 입력값이 있으면 동일 금액을 소득감액 계산에 반영합니다.<br>
           <span style="color:var(--t3);font-size:11px;">· <b>기초연금</b>(노령기초연금)은 국민연금과 다른 제도이며 <b>전용 입력 칸은 없습니다</b>. 수령이 예상되면 여기(또는 직업군별 은퇴 소득 칸)에 <b>월액을 합산</b>해 넣을 수 있어요.
@@ -1726,7 +1726,7 @@ let aiChatHist=[];
 let _simQuickSnapshot=null;
 let lumpEvents=[];
 /** 코드 변경 후 커밋할 때마다 최신 시각으로 맞추세요 (자동: life-after-60/githooks 참고) */
-const PUBLISH_STAMP='2026.11.16 21:08';
+const PUBLISH_STAMP='2026.11.29 20:24';
 /** 법령/행정 해석 반영 기준일(도구 내부 정책값) */
 const LEGAL_REF_AS_OF=(typeof REGULATORY_REF!=='undefined'&&REGULATORY_REF.REVIEW_STAMP)||'2026-04-02';
 const TAX_RULES={
@@ -2611,17 +2611,35 @@ function renderNP(){
   if(q){
     q.innerHTML=opts.map(o=>`<button class="qbtn ${sel===o.age?'on':''}" onclick="setNpAgeQuick(${o.age})">${o.age}세</button>`).join('');
   }
+  // 월 수령액만 보면 늦게 받을수록 항상 커 보임 → 기대수명까지 '누적 세후'로 비교하고 손익분기 나이를 함께 보여 줌
+  // (명목 금액 기준 — 국민연금은 매년 물가만큼 오르므로 시점 간 비교에 큰 왜곡은 없음)
+  const lifeE=Math.max(rule.earlyAge+1,parseInt(Gval('lifeExp'),10)||90);
+  const cumOf=(net,age)=>net*12*Math.max(0,lifeE-age);
   const ranked=opts.map(o=>{
     const adj0=Math.round(base*(1+o.r));
     const adj=Math.max(0,adj0-ded);
     const net=npAfterTax(adj).netMon;
-    return {age:o.age,net,gross:adj};
-  }).sort((a,b)=>b.net-a.net);
+    return {age:o.age,net,gross:adj,cum:cumOf(net,o.age)};
+  }).sort((a,b)=>b.cum-a.cum);
   const best=ranked[0],current=ranked.find(x=>x.age===sel)||ranked[0];
+  const normal=ranked.find(x=>x.age===rule.normalAge)||current;
+  // 손익분기: 두 시점의 누적이 같아지는 나이 X — net_a·(X−a) = net_n·(X−n)
+  const breakEven=(a,n)=>a.net===n.net?null:(a.net*a.age-n.net*n.age)/(a.net-n.net);
   const pick=G('np-best-pick');
   if(pick&&best&&current){
-    const d=best.net-current.net;
-    pick.innerHTML=`추천 포인트: 현재 ${sel}세 선택 기준 세후 <b>${wf(current.net)}원/월</b> · 최고 세후는 <b>${best.age}세 (${wf(best.net)}원/월)</b>${d>0?` · 차이 <b style="color:var(--goldl)">+${wf(d)}원/월</b>`:''}`;
+    let beTxt='';
+    if(current.age!==normal.age){
+      const x=breakEven(current,normal);
+      if(x&&x>Math.min(current.age,normal.age)){
+        const later=current.age>normal.age?`${current.age}세(연기)`:`${normal.age}세(정상)`;
+        beTxt=`<br>⚖️ <b>${current.age}세</b>와 정상 <b>${normal.age}세</b>의 손익분기 나이는 약 <b>${Math.round(x)}세</b> — 이보다 오래 살면 ${later}가 누적으로 유리해요.`;
+      }
+    }
+    pick.innerHTML=`📊 기대수명 <b>${lifeE}세</b>까지 <b>누적 세후</b> 기준 가장 유리: <b>${best.age}세</b> (총 ${toKor(Math.round(best.cum))})`
+      +`<br>현재 선택 <b>${sel}세</b>: 월 ${wf(current.net)}원 · 누적 ${toKor(Math.round(current.cum))}`
+      +(best.age!==current.age?` <span style="color:var(--t3)">(최유리 대비 −${toKor(Math.round(best.cum-current.cum))})</span>`:' ✅')
+      +beTxt
+      +`<br><span style="color:var(--t3)">기대수명은 기본 정보의 '기대 수명' 칸을 따릅니다. 건강·생활비가 급한 시기·다른 소득에 따라 정답은 달라져요.</span>`;
   }
   grid.innerHTML=opts.map(o=>{
     const adj0=Math.round(base*(1+o.r));
@@ -2642,6 +2660,7 @@ function renderNP(){
         <div style="font-size:12px;font-weight:700;color:var(--green)">세후 ${wf(netMon)}원/월</div>
       </div>
       <div style="font-size:10px;font-weight:600;color:${diff>=0?'var(--green)':'var(--red)'};margin-top:2px">${diff>=0?'+':''}${wf(diff)}/월 차이</div>
+      <div style="font-size:11px;color:var(--t2);margin-top:3px;border-top:1px dashed var(--bd);padding-top:3px">${lifeE}세까지 누적<br><b style="color:var(--t1)">${toKor(Math.round(cumOf(netMon,o.age)))}</b>${best&&best.age===o.age?' 🏆':''}</div>
     </div>`;
   }).join('');
   const sum=G('np-ded-summary');
