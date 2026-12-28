@@ -472,7 +472,7 @@ input[type=range]{min-height:32px;}
     <div class="hdr-head-block">
       <div class="hdr-title-meta" role="group" aria-label="제목·버전·로컬 계산 안내">
         <span class="hdr-logo">🏦 은퇴 현금흐름 시뮬레이터</span>
-        <span id="hdr-publish" class="hdr-ver">Ver. 2026.11.29 20:24</span>
+        <span id="hdr-publish" class="hdr-ver">Ver. 2026.12.29 07:14</span>
         <span class="hdr-note-green">· 모든 계산은 사용자의 브라우저(Local)에서 처리하고 결과만 보여주는 방식이라 보안상 안전합니다.</span>
       </div>
       <div class="hdr-sub" role="group" aria-label="기능·연락처·시뮬 안내">
@@ -608,8 +608,8 @@ input[type=range]{min-height:32px;}
         <div class="np-note">
           📎 위 카드의 <b>은퇴 후 기타 월소득</b> 입력값이 있으면 동일 금액을 소득감액 계산에 반영합니다.<br>
           <span style="color:var(--t3);font-size:11px;">· <b>기초연금</b>(노령기초연금)은 국민연금과 다른 제도이며 <b>전용 입력 칸은 없습니다</b>. 수령이 예상되면 여기(또는 직업군별 은퇴 소득 칸)에 <b>월액을 합산</b>해 넣을 수 있어요.
-            <br>· 2026년 기준: 기준연금액 <b>월 349,700원</b>(단독), 부부 모두 받으면 각 20% 감액 · 선정기준액(소득인정액) <b>단독 247만 원 / 부부 395.2만 원</b> 이하일 때 대상.
-            <a href="https://basicpension.mohw.go.kr/" target="_blank" rel="noopener">기초연금 모의계산(복지부)</a><br>· 정부 개편안(2026.9 발표, 2027년 4월 시행 목표·국회 심의 중): 소득 하위 30%는 최대 월 38만 원, 하위 30~45% 35.9만 원, 저소득 부부 감액 20%→10%. <b>법 개정 전이라 확정 금액이 아닙니다.</b></span>
+            <br>· 2026년 기준: 기준연금액 <b>월 349,700원</b>(단독), 부부 모두 받으면 각 20% 감액 · 선정기준액(소득인정액) <b>단독 247만 원 / 부부 395.2만 원</b> 이하일 때 대상. 2027년 금액은 아직 발표 전이에요.
+            <a href="https://basicpension.mohw.go.kr/" target="_blank" rel="noopener">기초연금 모의계산(복지부)</a><br>· 정부 개편안(2026.9 발표, 2027년 4월 시행 목표·국회 심의 중): 소득 하위 30%는 최대 월 38만 원, 하위 30~45% 35.9만 원, 저소득 부부 감액 20%→10%. <b>법 개정 전이라 확정 금액이 아닙니다.</b><br>· 2027년 4월 21일 이후 신청분부터 <b>19세 이후 국내 거주 5년 이상</b> 요건이 생깁니다(예외는 시행령).</span>
         </div>
         <div class="np-rule">
           <div style="font-size:12px;font-weight:700;color:var(--t1);margin-bottom:4px;">국민연금 소득 감액 (재취업 등·참고)</div>
@@ -1726,7 +1726,7 @@ let aiChatHist=[];
 let _simQuickSnapshot=null;
 let lumpEvents=[];
 /** 코드 변경 후 커밋할 때마다 최신 시각으로 맞추세요 (자동: life-after-60/githooks 참고) */
-const PUBLISH_STAMP='2026.11.29 20:24';
+const PUBLISH_STAMP='2026.12.29 07:14';
 /** 법령/행정 해석 반영 기준일(도구 내부 정책값) */
 const LEGAL_REF_AS_OF=(typeof REGULATORY_REF!=='undefined'&&REGULATORY_REF.REVIEW_STAMP)||'2026-04-02';
 const TAX_RULES={
@@ -2178,6 +2178,17 @@ function syncHldInvestYearsFromProfile(){
 }
 
 // ═══════════ SALARY & TAX ═══════════
+/** 근로자 부담 요율(연도별). ltc = 건강보험료 대비 장기요양 비율. 다음 해 요율이 확정되면 한 줄 추가 */
+const PAYROLL_RATES={
+  2026:{np:0.0475,health:0.03595,ltc:0.1314,emp:0.009},
+  2027:{np:0.05,health:0.03595,ltc:0.1390,emp:0.009}, // 고용보험 인상안(1.8→2.0%)은 확정 전이라 미반영
+};
+/** 그해 요율. 표에 없는 뒤 연도는 가장 최근 요율, 앞 연도는 가장 이른 요율 */
+function payrollRates(year){
+  const ys=Object.keys(PAYROLL_RATES).map(Number).sort((a,b)=>a-b);
+  const y=ys.filter(v=>v<=year).pop()||ys[0];
+  return {year:y,...PAYROLL_RATES[y]};
+}
 function onSalary(){
   const jobType=(Gval('jobType')||'employee');
   const sal=parseFloat(Gval('salary'))||0;
@@ -2199,16 +2210,17 @@ function onSalary(){
   // ── 월급 기준 계산 (연봉÷12 = 월급)
   const monthSal = Math.round(sal / 12);
 
-  // 4대보험 (2026년 기준, 월 기준 · 근로자 부담분)
-  // 국민연금: 2025 연금개혁 — 2026년 9.5%(근로자 4.75%), 이후 매년 +0.5%p → 2033년 13%
+  // 4대보험 (올해 요율, 월 기준 · 근로자 부담분)
+  const pr=payrollRates(new Date().getFullYear());
+  // 국민연금: 2025 연금개혁 — 2026년 9.5%, 이후 매년 +0.5%p → 2033년 13%
   //           기준소득월액 상한 6,590,000원 (2026.7~2027.6 적용분)
-  const npMon   = Math.round(Math.min(monthSal, 6590000) * 0.0475);
-  // 건강보험: 2026년 7.19% × 50% = 3.595%
-  const hltMon  = Math.round(monthSal * 0.03595);
-  // 장기요양: 2026년 소득 대비 0.9448% → 건강보험료의 약 13.14%
-  const ltcMon  = Math.round(hltMon * 0.1314);
+  const npMon   = Math.round(Math.min(monthSal, 6590000) * pr.np);
+  // 건강보험: 2026·2027년 7.19% × 50% = 3.595%
+  const hltMon  = Math.round(monthSal * pr.health);
+  // 장기요양: 소득 대비 2026년 0.9448%, 2027년 0.9994% → 건강보험료의 13.14%, 13.90%
+  const ltcMon  = Math.round(hltMon * pr.ltc);
   // 고용보험: 1.8% × 50% = 0.9%
-  const empMon  = Math.round(monthSal * 0.009);
+  const empMon  = Math.round(monthSal * pr.emp);
 
   // 소득세 (월 기준 간이세액표 근사치)
   // 근로소득공제는 "총급여(세전)" 기준으로 계산
@@ -2246,7 +2258,7 @@ function onSalary(){
     `<div style="background:var(--bg2);border-radius:6px;padding:8px;margin-top:4px;font-size:12px;color:var(--t2);">` +
     `<div style="display:grid;grid-template-columns:1fr auto;gap:2px 12px;">` +
     `<span style="color:var(--t2)">월급 (연봉÷12)</span><span style="font-family:monospace;text-align:right">${wf(monthSal)}원</span>` +
-    `<span style="color:var(--t3)">└ 국민연금 (4.75%)</span><span style="font-family:monospace;color:var(--t3);text-align:right">-${wf(npMon)}원</span>` +
+    `<span style="color:var(--t3)">└ 국민연금 (${+(pr.np*100).toFixed(2)}%, ${pr.year}년)</span><span style="font-family:monospace;color:var(--t3);text-align:right">-${wf(npMon)}원</span>` +
     `<span style="color:var(--t3)">└ 건강+장기요양</span><span style="font-family:monospace;color:var(--t3);text-align:right">-${wf(hltMon+ltcMon)}원</span>` +
     `<span style="color:var(--t3)">└ 고용보험 (0.9%)</span><span style="font-family:monospace;color:var(--t3);text-align:right">-${wf(empMon)}원</span>` +
     `<span style="color:var(--t3)">└ 소득세+지방세</span><span style="font-family:monospace;color:var(--t3);text-align:right">-${wf(incomeTaxMon+localTaxMon)}원</span>` +
@@ -6756,7 +6768,7 @@ function calcHealth(){
 }
 
 function estimateHealthMonthly(finAsset,realEstate,annualInc,carValue=0){
-  // 2026 간이 기준(지역가입자): 점수당 금액 최신값 반영
+  // 2026·2027 간이 기준(지역가입자): 점수당 금액 211.5원 동일
   const score_unit=211.5;
   const incScore=Math.max(0,(annualInc||0)/1000000*2.5);
   const totalAsset=Math.max(0,(finAsset||0)+(realEstate||0));
